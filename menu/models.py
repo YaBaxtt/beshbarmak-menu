@@ -212,3 +212,11 @@ class RestaurantSettings(models.Model):
     def load(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class MediaFile(models.Model):
+    """Persistent uploads for installations with a transient web filesystem."""
+
+    name = models.CharField(primary_key=True, max_length=255)
+    content = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)

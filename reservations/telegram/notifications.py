@@ -1,13 +1,9 @@
 import html
-import logging
 
-from asgiref.sync import async_to_sync
-from django.conf import settings
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from reservations.models import Reservation, ReservationOccasion, StaffProfile
-
-
-logger = logging.getLogger(__name__)
+from menu.models import Review
+from reservations.models import Complaint, Reservation
 
 
 def reservation_text(reservation, occasion=None):
@@ -26,43 +22,53 @@ def reservation_text(reservation, occasion=None):
     )
 
 
-async def _notify(reservation_id):
-    from aiogram import Bot
-    from aiogram.enums import ParseMode
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-
-    reservation = await Reservation.objects.select_related("space").aget(pk=reservation_id)
-    occasion = "Ko‘rsatilmagan"
-    if reservation.occasion:
-        option = await ReservationOccasion.objects.filter(code=reservation.occasion).afirst()
-        occasion = option.name_uz if option else {
-            "REGULAR": "Oddiy tashrif",
-            "BIRTHDAY": "Tug‘ilgan kun",
-            "FAMILY": "Oilaviy tadbir",
-            "BUSINESS": "Ish uchrashuvi",
-            "OTHER": "Boshqa",
-        }.get(reservation.occasion, reservation.occasion)
-    recipients = StaffProfile.objects.filter(
-        is_active=True, user__is_active=True, telegram_notifications_enabled=True,
-        telegram_id__isnull=False, role__in=(StaffProfile.Role.OWNER, StaffProfile.Role.MANAGER),
-    )
-    bot = Bot(settings.BOT_TOKEN)
+def reservation_message(pk):
+    reservation = Reservation.objects.select_related("space").get(pk=pk)
+    if reservation.status != Reservation.Status.PENDING:
+        return None
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Tasdiqlash", callback_data=f"accept:{reservation.pk}"), InlineKeyboardButton(text="🕐 Boshqa vaqt", callback_data=f"propose:{reservation.pk}")],
         [InlineKeyboardButton(text="❌ Rad etish", callback_data=f"reject:{reservation.pk}"), InlineKeyboardButton(text="📋 Batafsil", callback_data=f"detail:{reservation.pk}")],
     ])
-    try:
-        async for profile in recipients:
-            try:
-                await bot.send_message(profile.telegram_id, reservation_text(reservation, occasion), parse_mode=ParseMode.HTML, reply_markup=keyboard)
-            except Exception:
-                logger.exception("Не удалось отправить Telegram-уведомление сотруднику %s", profile.pk)
-    finally:
-        await bot.session.close()
+    return reservation_text(reservation), keyboard
 
 
-def notify_new_reservation(reservation_id):
-    if not settings.BOT_TOKEN:
-        logger.info("BOT_TOKEN не задан; уведомление для брони %s пропущено", reservation_id)
-        return
-    async_to_sync(_notify)(reservation_id)
+def complaint_message(pk):
+    complaint = Complaint.objects.select_related("space").get(pk=pk)
+    if complaint.status != Complaint.Status.NEW:
+        return None
+    place = complaint.space.localized_name("uz") if complaint.space else "Ko‘rsatilmagan"
+    if complaint.place_details:
+        place = f"{place} · {complaint.place_details}"
+    text = (
+        f"⚠️ <b>Yangi shikoyat {html.escape(complaint.public_number or '')}</b>\n\n"
+        f"📌 <b>Sabab:</b> {html.escape(complaint.localized_reason('uz'))}\n"
+        f"🏠 <b>Joy:</b> {html.escape(place)}\n\n"
+        f"📝 {html.escape(complaint.description)}\n\n"
+        "🔒 Shikoyat anonim yuborilgan."
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👀 Ko‘rib chiqishga olish", callback_data=f"complaint_review:{complaint.pk}:new:1")],
+        [InlineKeyboardButton(text="📋 Barcha shikoyatlar", callback_data="complaints:new:1")],
+    ])
+    return text, keyboard
+
+
+def review_message(pk):
+    review = Review.objects.get(pk=pk)
+    if review.is_published or review.admin_note:
+        return None
+    guest = review.guest_name or "Anonim mehmon"
+    text = (
+        "⭐ <b>Yangi mehmon fikri</b>\n\n"
+        f"👤 {html.escape(guest)}\n"
+        f"⭐ {'★' * review.rating}{'☆' * (5 - review.rating)}\n"
+        f"🌐 Til: {html.escape(review.get_language_display())}\n\n"
+        f"💬 {html.escape(review.text)}\n\n"
+        "Fikr saytda ko‘rinishi uchun uni tasdiqlang."
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Saytda ko‘rsatish", callback_data=f"review_publish:{review.pk}"),
+        InlineKeyboardButton(text="⛔ Yashirish", callback_data=f"review_hide:{review.pk}"),
+    ]])
+    return text, keyboard

@@ -85,7 +85,10 @@ if database_url and "@host:" not in database_url:
         "PORT": parsed_database_url.port or "",
         "CONN_MAX_AGE": 600,
         "CONN_HEALTH_CHECKS": True,
-        "OPTIONS": {"sslmode": "require"} if os.getenv("DATABASE_SSL", "True").lower() in {"1", "true", "yes"} else {},
+        "OPTIONS": {
+            "connect_timeout": 5,
+            **({"sslmode": "require"} if os.getenv("DATABASE_SSL", "True").lower() in {"1", "true", "yes"} else {}),
+        },
     }
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -104,7 +107,11 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
-    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "default": {
+        "BACKEND": ("menu.storage.DatabaseMediaStorage"
+                    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql"
+                    else "django.core.files.storage.FileSystemStorage"),
+    },
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage" if WHITENOISE_AVAILABLE else "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
 MEDIA_URL = "/media/"

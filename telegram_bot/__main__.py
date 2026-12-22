@@ -11,6 +11,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from django.conf import settings
 
 from .db import DatabaseConnectionMiddleware
+from .delivery import run_delivery
 from .handlers import router
 
 
@@ -21,7 +22,13 @@ async def main():
     dispatcher = Dispatcher(storage=MemoryStorage())
     dispatcher.update.outer_middleware(DatabaseConnectionMiddleware())
     dispatcher.include_router(router)
-    await dispatcher.start_polling(bot)
+    async with bot:
+        worker = asyncio.create_task(run_delivery(bot))
+        try:
+            await dispatcher.start_polling(bot, close_bot_session=False)
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
 
 
 if __name__ == "__main__":

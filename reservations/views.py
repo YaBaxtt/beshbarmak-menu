@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from menu.models import RestaurantSettings
+from menu.storage import available_names
 
 from .forms import ReservationForm
 from .i18n import (
@@ -74,6 +75,8 @@ def available_spaces(request):
     except (ValueError, AvailabilityError) as exc:
         fallback = "Sana, vaqt va mehmonlar sonini tekshiring." if language == "uz" else "Проверьте дату, время и количество гостей."
         return JsonResponse({"error": localize_error(str(exc), language) if str(exc) else fallback, "spaces": []}, status=400)
+    options = AvailabilityService.spaces_for(date_value, time_value, guests)
+    available = available_names(space.image for space, _, _ in options)
     spaces = [
         {
             "id": space.pk,
@@ -82,11 +85,11 @@ def available_spaces(request):
             "description": space.localized_description(language),
             "capacity_min": space.capacity_min,
             "capacity_max": space.capacity_max,
-            "image": space.image.url if space.image else "",
+            "image": space.image.url if space.image.name in available else "",
             "selectable": selectable,
             "reason": space.localized_unavailable_reason(language) if reason == space.unavailable_reason else localize_error(reason, language),
         }
-        for space, selectable, reason in AvailabilityService.spaces_for(date_value, time_value, guests)
+        for space, selectable, reason in options
     ]
     no_spaces = "Bu vaqtga mos joy topilmadi." if language == "uz" else "На это время подходящих мест не найдено."
     return JsonResponse({"spaces": spaces, "message": "" if any(item["selectable"] for item in spaces) else no_spaces})

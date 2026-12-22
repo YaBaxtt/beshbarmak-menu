@@ -109,7 +109,7 @@ class MenuTests(TestCase):
             "rating": 5,
             "text": "Taom juda mazali, xizmat ham yaxshi bo‘ldi.",
         }
-        with patch("menu.views.notify_new_review_in_background") as notify, self.captureOnCommitCallbacks(execute=True):
+        with patch("menu.views.enqueue") as notify, self.captureOnCommitCallbacks(execute=True):
             first = self.client.post(reverse("menu:submit-review"), payload)
             second = self.client.post(reverse("menu:submit-review"), payload)
         notify.assert_called_once()
@@ -166,7 +166,7 @@ class MenuTests(TestCase):
             "place_details": "4-tapchan",
             "description": "Taom sovuq holda olib kelindi.",
         }
-        with patch("menu.views.notify_new_complaint_in_background") as notify, self.captureOnCommitCallbacks(execute=True):
+        with patch("menu.views.enqueue") as notify, self.captureOnCommitCallbacks(execute=True):
             first = self.client.post(reverse("menu:complaint"), payload)
             second = self.client.post(reverse("menu:complaint"), payload)
         notify.assert_called_once()

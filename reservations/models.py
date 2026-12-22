@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class DiningSpace(models.Model):
@@ -338,3 +339,25 @@ class SiteVisitDaily(models.Model):
 
     def __str__(self):
         return f"{self.date:%d.%m.%Y}: {self.views} ta ko‘rish"
+
+
+class TelegramDelivery(models.Model):
+    """One pending notification per recipient, without copying guest details."""
+
+    class Kind(models.TextChoices):
+        RESERVATION = "reservation"
+        COMPLAINT = "complaint"
+        REVIEW = "review"
+
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    object_id = models.PositiveBigIntegerField()
+    recipient = models.ForeignKey(StaffProfile, on_delete=models.CASCADE)
+    telegram_id = models.BigIntegerField()
+    attempts = models.PositiveIntegerField(default=0)
+    due = models.DateTimeField(default=timezone.now, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("kind", "object_id", "recipient"), name="unique_telegram_delivery"),
+        ]

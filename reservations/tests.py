@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from menu.models import RestaurantSettings
 
-from .models import Complaint, DiningSpace, Reservation, ReservationAction, ReservationOccasion, RestaurantClosure, SiteVisitDaily, StaffProfile, WorkingHours
+from .models import Complaint, DiningSpace, Reservation, ReservationAction, ReservationOccasion, RestaurantClosure, SiteVisitDaily, StaffProfile, TelegramDelivery, WorkingHours
 from .services import AlreadyProcessedError, AvailabilityError, AvailabilityService, ReservationService
 
 
@@ -46,13 +46,12 @@ class ReservationBaseTest(TestCase):
         return timezone.localdate() + timedelta(days=days)
 
     def create_pending(self, *, visit_date=None, visit_time=time(19), guests=6, space=None, **extra):
-        with patch("reservations.telegram.notifications.notify_new_reservation"):
-            return ReservationService.create(
-                customer_name=extra.get("customer_name", "Baxt"), phone=extra.get("phone", "+998 91 777 66 55"),
-                date=visit_date or self.future_date(), time=visit_time, guests_count=guests,
-                space=space or self.space, occasion=extra.get("occasion", Reservation.Occasion.BIRTHDAY),
-                customer_comment=extra.get("customer_comment", "Нужен детский стул"),
-            )
+        return ReservationService.create(
+            customer_name=extra.get("customer_name", "Baxt"), phone=extra.get("phone", "+998 91 777 66 55"),
+            date=visit_date or self.future_date(), time=visit_time, guests_count=guests,
+            space=space or self.space, occasion=extra.get("occasion", Reservation.Occasion.BIRTHDAY),
+            customer_comment=extra.get("customer_comment", "Нужен детский стул"),
+        )
 
 
 class ModelAndAvailabilityTests(ReservationBaseTest):
@@ -95,8 +94,7 @@ class ReservationServiceTests(ReservationBaseTest):
     def test_required_example_creates_pending_with_token_and_notification(self):
         mocked_now = timezone.make_aware(datetime(2026, 9, 21, 12, 0))
         with patch("reservations.services.timezone.localtime", return_value=mocked_now), \
-             patch("reservations.telegram.notifications.notify_new_reservation") as notify, \
-             self.captureOnCommitCallbacks(execute=True):
+             patch("reservations.services.enqueue") as notify:
             reservation = ReservationService.create(
                 customer_name="Baxt", phone="+998 90 123 45 67", date=date(2026, 9, 21), time=time(19),
                 guests_count=6, space=self.space, occasion=Reservation.Occasion.BIRTHDAY,
@@ -105,7 +103,7 @@ class ReservationServiceTests(ReservationBaseTest):
         self.assertEqual(reservation.status, Reservation.Status.PENDING)
         self.assertTrue(reservation.public_token)
         self.assertRegex(reservation.public_number, r"^R-\d+$")
-        notify.assert_called_once_with(reservation.pk)
+        notify.assert_called_once_with("reservation", reservation.pk)
         self.assertTrue(reservation.actions.filter(action=ReservationAction.Action.CREATED).exists())
 
     def test_manager_accepts(self):
@@ -191,7 +189,7 @@ class PublicFlowTests(ReservationBaseTest):
         self.assertNotContains(response, "Yillik")
 
     def test_public_form_creates_reservation(self):
-        with patch("reservations.telegram.notifications.notify_new_reservation"), self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(reverse("reservations:start"), {
                 "date": self.future_date().isoformat(), "time": "19:00", "guests_count": 4,
                 "space": self.space.pk, "customer_name": "Айгуль", "phone": "+998 90 555 44 33",
@@ -207,12 +205,13 @@ class PublicFlowTests(ReservationBaseTest):
             "space": self.space.pk, "customer_name": "Double click", "phone": "+998 90 100 20 30",
             "occasion": "", "customer_comment": "", "submission_token": str(token), "lang": "uz",
         }
-        with patch("reservations.telegram.notifications.notify_new_reservation"), self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True):
             first = self.client.post(reverse("reservations:start"), payload)
             second = self.client.post(reverse("reservations:start"), payload)
         self.assertEqual(first.status_code, 302)
         self.assertEqual(second.status_code, 302)
         self.assertEqual(Reservation.objects.filter(submission_token=token).count(), 1)
+        self.assertCountEqual(TelegramDelivery.objects.values_list("telegram_id", flat=True), [111, 222])
 
     def test_status_uses_token_and_never_exposes_phone(self):
         reservation = self.create_pending()

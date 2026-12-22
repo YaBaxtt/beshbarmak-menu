@@ -1,3 +1,4 @@
+{% load menu_extras %}
 {% load static %}
 <!doctype html>
 <html lang="{{ language }}">
@@ -24,7 +25,7 @@
   <main>
     <section class="info-hero" id="about">
       <div><p class="info-kicker">Beshbarmak House</p><h1>{{ t.about_title }}</h1><p>{{ about_text|default:t.about_fallback }}</p><a class="info-button" href="{% url 'reservations:start' %}?lang={{ language }}">{{ t.book_table }}</a></div>
-      <div class="info-hero-image" {% if restaurant.hero_image %}style="background-image:url('{{ restaurant.hero_image.url }}')"{% else %}style="background-image:url('{% static 'images/demo/hero.webp' %}')"{% endif %}></div>
+      <div class="info-hero-image" {% if restaurant.hero_image|has_file %}style="background-image:url('{{ restaurant.hero_image.url }}')"{% else %}style="background-image:url('{% static 'images/demo/hero.webp' %}')"{% endif %}></div>
     </section>
 
     <section class="contact-section" id="contacts">

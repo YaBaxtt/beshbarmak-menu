@@ -10,7 +10,7 @@
   <meta property="og:title" content="{{ restaurant.restaurant_name }} — Digital menu">
   <meta property="og:description" content="Milliy taomlar • Issiq • Mazali">
   <meta property="og:type" content="website">
-  {% if restaurant.hero_image %}<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ restaurant.hero_image.url }}">{% endif %}
+  {% if restaurant.hero_image|has_file %}<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ restaurant.hero_image.url }}">{% endif %}
   <link rel="icon" href="{% static 'images/favicon.svg' %}" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,7 +26,7 @@
   <div class="ambient ambient-two" aria-hidden="true"></div>
 
   <main class="app-shell" id="menu-content">
-    <section class="hero" {% if restaurant.hero_image %}style="--hero-image: url('{{ restaurant.hero_image.url }}')"{% else %}style="--hero-image: url('{% static 'images/demo/hero.webp' %}')"{% endif %}>
+    <section class="hero" {% if restaurant.hero_image|has_file %}style="--hero-image: url('{{ restaurant.hero_image.url }}')"{% else %}style="--hero-image: url('{% static 'images/demo/hero.webp' %}')"{% endif %}>
       <div class="hero-grain" aria-hidden="true"></div>
       <header class="hero-topbar">
         <a class="top-reservation" href="{% url 'reservations:start' %}?lang={{ language|default:'uz' }}" data-i18n data-uz="Stol band qilish" data-ru="Забронировать">Stol band qilish</a>
@@ -39,7 +39,7 @@
       </header>
 
       <div class="hero-content">
-        {% if restaurant.logo %}
+        {% if restaurant.logo|has_file %}
           <img class="restaurant-logo" src="{{ restaurant.logo.url }}" alt="{{ restaurant.restaurant_name }}" width="120" height="120">
         {% else %}
           <div class="brand-mark" aria-hidden="true">
@@ -120,7 +120,7 @@
           <div class="promotion-list" data-promotion-track>
           {% for promotion in promotions %}
           <article class="promotion-card" data-promotion-card>
-            {% if promotion.image %}<img src="{{ promotion.image.url }}" alt="{{ promotion.title_uz }}" loading="lazy">{% else %}<img src="{% static 'images/demo/beshbarmak.webp' %}" alt="{{ promotion.title_uz }}" loading="lazy">{% endif %}
+            {% if promotion.image|has_file %}<img src="{{ promotion.image.url }}" alt="{{ promotion.title_uz }}" loading="lazy">{% else %}<img src="{% static 'images/demo/beshbarmak.webp' %}" alt="{{ promotion.title_uz }}" loading="lazy">{% endif %}
             <div class="promotion-shade"></div>
             <div class="promotion-copy">
               <span data-i18n data-uz="{{ promotion.badge_uz }}" data-ru="{{ promotion.badge_ru }}">{{ promotion.badge_uz }}</span>
@@ -184,7 +184,7 @@
           {% for dish in popular_dishes %}
           <article class="popular-card" data-dish-id="{{ dish.pk }}" data-search="{{ dish.name_uz }} {{ dish.name_ru }} {{ dish.description_uz }} {{ dish.description_ru }} {{ dish.category.name_uz }} {{ dish.category.name_ru }}" data-category="{{ dish.category.slug }}">
             <button class="card-open dish-trigger" type="button" data-dish-id="{{ dish.pk }}" aria-label="{{ dish.name_uz }}"></button>
-            {% with cover=dish.images.first %}
+            {% with cover=dish.gallery.0 %}
             <div class="popular-image">
               {% if cover %}<img src="{{ cover.image.url }}" alt="{{ dish.name_uz }}" loading="lazy" width="420" height="300">{% else %}<div class="default-dish-cover cover-{{ dish.category.slug }}"><span>{{ dish.category.icon|default:"✦" }}</span><small>Beshbarmak House</small></div>{% endif %}
               {% if dish.is_recommended %}<span class="photo-badge" data-i18n data-uz="Tavsiya" data-ru="Советуем">Tavsiya</span>{% endif %}
@@ -219,7 +219,7 @@
             <div class="dish-grid">
               {% for dish in dishes %}
                 {% if dish.category_id == category.id %}
-                {% with cover=dish.images.first %}
+                {% with cover=dish.gallery.0 %}
                 <article class="dish-card{% if not dish.is_available %} unavailable{% endif %}{% if not cover %} no-photo{% endif %}" data-dish-id="{{ dish.pk }}" data-category="{{ category.slug }}" data-search="{{ dish.name_uz }} {{ dish.name_ru }} {{ dish.description_uz }} {{ dish.description_ru }} {{ category.name_uz }} {{ category.name_ru }}">
                   <button class="card-open dish-trigger" type="button" data-dish-id="{{ dish.pk }}" aria-label="{{ dish.name_uz }}"></button>
                   <div class="dish-image">

@@ -10,11 +10,12 @@ from django.views.decorators.http import require_POST
 
 from reservations.forms import ComplaintForm
 from reservations.models import Complaint, WorkingHours
+from reservations.telegram.outbox import enqueue
 
 from .forms import ReviewForm
 from .i18n import COMPLAINT_TEXT, INFO_TEXT, WEEKDAYS, language_from_request
 from .models import Category, Dish, DishImage, DishLike, Promotion, RestaurantSettings, Review
-from .telegram_notifications import notify_new_complaint_in_background, notify_new_review_in_background
+from .storage import available_names
 
 
 def _remember_language(request, response, language):
@@ -49,6 +50,10 @@ def home(request):
     reviews = Review.objects.filter(is_published=True)
     review_stats = reviews.aggregate(average=Avg("rating"), total=Count("id"))
 
+    names = available_names(photo.image for dish in dishes for photo in dish.images.all())
+    for dish in dishes:
+        dish.gallery = [photo for photo in dish.images.all() if photo.image.name in names]
+
     dish_data = {
         str(dish.pk): {
             "id": dish.pk,
@@ -65,7 +70,7 @@ def home(request):
             "recommended": dish.is_recommended,
             "likes_count": dish.likes_count,
             "liked": dish.pk in liked_dish_ids,
-            "images": [image.image.url for image in dish.images.all()],
+            "images": [image.image.url for image in dish.gallery],
         }
         for dish in dishes
     }
@@ -129,17 +134,18 @@ def submit_review(request):
         review = form.save(commit=False)
         review.submission_token = submission_token
         review.language = language
-        saved_review, created = Review.objects.get_or_create(
-            submission_token=submission_token,
-            defaults={
-                "guest_name": review.guest_name,
-                "rating": review.rating,
-                "text": review.text,
-                "language": review.language,
-            },
-        )
-        if created:
-            transaction.on_commit(lambda: notify_new_review_in_background(saved_review.pk))
+        with transaction.atomic():
+            saved_review, created = Review.objects.get_or_create(
+                submission_token=submission_token,
+                defaults={
+                    "guest_name": review.guest_name,
+                    "rating": review.rating,
+                    "text": review.text,
+                    "language": review.language,
+                },
+            )
+            if created:
+                enqueue("review", saved_review.pk)
         response = redirect(f"{reverse('menu:home')}?lang={language}&review=sent#reviews")
         return _remember_language(request, response, language)
 
@@ -178,17 +184,18 @@ def complaint(request):
     form = ComplaintForm(request.POST or None, language=language)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
-        complaint, created = Complaint.objects.get_or_create(
-            submission_token=submission_token,
-            defaults={
-                "reason": data["reason"],
-                "space": data.get("space"),
-                "place_details": data.get("place_details", ""),
-                "description": data["description"],
-            },
-        )
-        if created:
-            transaction.on_commit(lambda: notify_new_complaint_in_background(complaint.pk))
+        with transaction.atomic():
+            complaint, created = Complaint.objects.get_or_create(
+                submission_token=submission_token,
+                defaults={
+                    "reason": data["reason"],
+                    "space": data.get("space"),
+                    "place_details": data.get("place_details", ""),
+                    "description": data["description"],
+                },
+            )
+            if created:
+                enqueue("complaint", complaint.pk)
         response = redirect(f"{reverse('menu:complaint')}?lang={language}&sent=1")
         return _remember_language(request, response, language)
 

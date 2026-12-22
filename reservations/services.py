@@ -1,38 +1,14 @@
 import hashlib
-import logging
-import threading
 from datetime import datetime, timedelta
 
-from django.db import close_old_connections, connection, transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from menu.models import RestaurantSettings
 
 from .models import DiningSpace, Reservation, ReservationAction, RestaurantClosure, WorkingHours
-
-
-logger = logging.getLogger(__name__)
-
-
-def _notify_in_background(reservation_id):
-    """Do not keep the guest waiting for the Telegram API response."""
-    try:
-        from .telegram.notifications import notify_new_reservation
-    except Exception:
-        logger.exception("Не удалось подготовить уведомление о бронировании")
-        return
-
-    def worker():
-        close_old_connections()
-        try:
-            notify_new_reservation(reservation_id)
-        except Exception:
-            logger.exception("Не удалось отправить уведомление о бронировании")
-        finally:
-            close_old_connections()
-
-    threading.Thread(target=worker, name=f"reservation-notify-{reservation_id}", daemon=True).start()
+from .telegram.outbox import enqueue
 
 
 class ReservationError(Exception):
@@ -228,7 +204,7 @@ class ReservationService:
             else:
                 reservation = Reservation.objects.create(**values)
             cls._audit(reservation, ReservationAction.Action.CREATED)
-            transaction.on_commit(lambda: _notify_in_background(reservation.pk))
+            enqueue("reservation", reservation.pk)
         return reservation
 
     @classmethod
