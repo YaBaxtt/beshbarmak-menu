@@ -84,6 +84,7 @@ if database_url and "@host:" not in database_url:
         "HOST": parsed_database_url.hostname or "",
         "PORT": parsed_database_url.port or "",
         "CONN_MAX_AGE": 600,
+        "CONN_HEALTH_CHECKS": True,
         "OPTIONS": {"sslmode": "require"} if os.getenv("DATABASE_SSL", "True").lower() in {"1", "true", "yes"} else {},
     }
 
